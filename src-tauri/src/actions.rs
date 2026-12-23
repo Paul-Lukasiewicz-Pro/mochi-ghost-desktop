@@ -9,7 +9,9 @@ use crate::managers::transcription::policy::{live_decode, LiveDecode, ModelTrait
 use crate::managers::transcription::StreamWorkKind;
 use crate::managers::transcription::{Transcription, TranscriptionManager};
 use crate::notices::{self, Notice, NoticeCode, NoticeSource};
-use crate::settings::{get_settings, AppSettings, OverlayStyle, APPLE_INTELLIGENCE_PROVIDER_ID};
+use crate::settings::{
+    get_settings, AppSettings, OverlayStyle, APPLE_INTELLIGENCE_PROVIDER_ID, MISTRAL_PROVIDER_ID,
+};
 use crate::shortcut;
 use crate::tray::{set_tray_state, TrayIconState};
 use crate::utils::{
@@ -163,6 +165,21 @@ fn build_system_prompt(prompt_template: &str) -> String {
     prompt_template.replace("${output}", "").trim().to_string()
 }
 
+/// The tags keep the dictation apart from the system prompt, so the model
+/// formats a dictated question instead of answering it.
+fn wrap_dictation(transcription: &str) -> String {
+    format!("<dictee>\n{transcription}\n</dictee>")
+}
+
+/// Clean a reply, dropping the dictation tags if the model echoed them.
+fn unwrap_dictation(reply: &str) -> String {
+    strip_invisible_chars(reply)
+        .replace("<dictee>", "")
+        .replace("</dictee>", "")
+        .trim()
+        .to_string()
+}
+
 /// Returns `true` when a transcription has no meaningful content to
 /// post-process (empty or whitespace-only). Used to skip the post-processing
 /// LLM call when nothing was actually transcribed, which would otherwise make
@@ -291,7 +308,34 @@ async fn post_process_transcription(
     // Ask these providers to skip reasoning/thinking — post-processing rarely
     // benefits from it and it adds seconds of latency. llm_client picks the
     // field the endpoint understands and retries without it if rejected.
-    let disable_reasoning = matches!(provider.id.as_str(), "custom" | "openrouter");
+    let disable_reasoning = matches!(
+        provider.id.as_str(),
+        MISTRAL_PROVIDER_ID | "custom" | "openrouter"
+    );
+
+    if provider.id == MISTRAL_PROVIDER_ID {
+        return match crate::llm_client::send_chat_completion_with_schema(
+            &provider,
+            api_key,
+            &model,
+            wrap_dictation(transcription),
+            Some(prompt),
+            None,
+            disable_reasoning,
+        )
+        .await
+        {
+            Ok(Some(content)) => PostProcessOutcome::Done(unwrap_dictation(&content)),
+            Ok(None) => {
+                error!("Mistral's response has no content");
+                PostProcessOutcome::Failed
+            }
+            Err(e) => {
+                error!("Mistral post-processing failed: {}", e);
+                PostProcessOutcome::Failed
+            }
+        };
+    }
 
     if provider.supports_structured_output {
         debug!("Using structured outputs for provider '{}'", provider.id);
@@ -1091,9 +1135,8 @@ pub static ACTION_MAP: Lazy<HashMap<String, Arc<dyn ShortcutAction>>> = Lazy::ne
     let mut map = HashMap::new();
     map.insert(
         "transcribe".to_string(),
-        Arc::new(TranscribeAction {
-            post_process: false,
-        }) as Arc<dyn ShortcutAction>,
+        // Every dictation is post-processed.
+        Arc::new(TranscribeAction { post_process: true }) as Arc<dyn ShortcutAction>,
     );
     map.insert(
         "transcribe_with_post_process".to_string(),
@@ -1147,12 +1190,26 @@ mod tests {
 
     /// Answers one chat completion request with `body`, and returns its URL.
     fn serve_once(body: &'static str) -> String {
+        serve_once_recording(body).0
+    }
+
+    /// Like `serve_once`, and also hands over the raw request.
+    fn serve_once_recording(body: &'static str) -> (String, std::sync::mpsc::Receiver<String>) {
+        let (sender, receiver) = std::sync::mpsc::channel();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
-            let mut request = [0; 8192];
-            let _ = stream.read(&mut request);
+            let mut request = Vec::new();
+            let mut buffer = [0; 8192];
+            // Headers and body may arrive apart: read until the JSON closes.
+            while !request.ends_with(b"}") {
+                match stream.read(&mut buffer) {
+                    Ok(n) if n > 0 => request.extend_from_slice(&buffer[..n]),
+                    _ => break,
+                }
+            }
+            let _ = sender.send(String::from_utf8_lossy(&request).into_owned());
             let response = format!(
                 "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
                 body.len(),
@@ -1160,7 +1217,7 @@ mod tests {
             );
             stream.write_all(response.as_bytes()).unwrap();
         });
-        format!("http://{address}")
+        (format!("http://{address}"), receiver)
     }
 
     fn run_post_process(settings: &AppSettings, transcription: &str) -> PostProcessOutcome {
@@ -1190,6 +1247,51 @@ mod tests {
             run_post_process(&post_process_settings(&url), "hello"),
             PostProcessOutcome::Done("polished".to_string())
         );
+    }
+
+    #[test]
+    fn every_dictation_uses_mistral_with_the_default_prompt() {
+        let settings = get_default_settings();
+        assert_eq!(settings.post_process_provider_id, "mistral");
+        assert_eq!(
+            settings.post_process_models["mistral"],
+            crate::settings::MISTRAL_MODEL
+        );
+        let selected = settings.post_process_selected_prompt_id.as_ref();
+        assert!(settings.post_process_prompts.iter().any(
+            |p| Some(&p.id) == selected && p.prompt == crate::settings::default_system_prompt()
+        ));
+    }
+
+    #[test]
+    fn mistral_gets_the_edited_system_prompt_and_the_tagged_dictation() {
+        let (url, request) =
+            serve_once_recording(r#"{"choices":[{"message":{"content":"<dictee>ok</dictee>"}}]}"#);
+        let mut settings = post_process_settings(&url);
+        settings.post_process_prompts[0].prompt = "Mon prompt".to_string();
+        settings
+            .post_process_api_keys
+            .insert("mistral".to_string(), "test-key".to_string());
+
+        assert_eq!(
+            run_post_process(&settings, "bonjour"),
+            PostProcessOutcome::Done("ok".to_string())
+        );
+
+        let request = request.recv().unwrap();
+        assert!(request
+            .to_lowercase()
+            .contains("authorization: bearer test-key"));
+        let body: serde_json::Value =
+            serde_json::from_str(request.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+        assert_eq!(body["messages"][0]["role"], "system");
+        assert_eq!(body["messages"][0]["content"], "Mon prompt");
+        assert_eq!(
+            body["messages"][1]["content"],
+            "<dictee>\nbonjour\n</dictee>"
+        );
+        assert_eq!(body["temperature"], 0.0);
+        assert_eq!(body["reasoning_effort"], "none");
     }
 
     #[test]

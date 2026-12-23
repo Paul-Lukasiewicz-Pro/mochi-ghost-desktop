@@ -1292,6 +1292,13 @@ pub fn update_post_process_prompt(
     }
 }
 
+/// The system prompt this version ships with, for "reset to default".
+#[tauri::command]
+#[specta::specta]
+pub fn get_default_system_prompt() -> String {
+    settings::default_system_prompt().to_string()
+}
+
 #[tauri::command]
 #[specta::specta]
 pub fn delete_post_process_prompt(app: AppHandle, id: String) -> Result<(), String> {

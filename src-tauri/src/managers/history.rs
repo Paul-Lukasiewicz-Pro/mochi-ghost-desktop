@@ -312,8 +312,8 @@ impl HistoryManager {
     }
 
     /// Save the entry for a file whose audio is already at `file_name`.
-    /// Retention never removes it (only deleting it does); never
-    /// post-processed.
+    /// Retention never removes it (only deleting it does); post-processed
+    /// like a dictation.
     pub fn save_file_entry(&self, file_name: String, source_name: String) -> Result<HistoryEntry> {
         self.insert_entry(HistoryEntry {
             id: 0,
@@ -324,7 +324,7 @@ impl HistoryManager {
             transcription_text: String::new(),
             post_processed_text: None,
             post_process_prompt: None,
-            post_process_requested: false,
+            post_process_requested: true,
             source_name: Some(source_name),
             language: None,
             language_source: None,

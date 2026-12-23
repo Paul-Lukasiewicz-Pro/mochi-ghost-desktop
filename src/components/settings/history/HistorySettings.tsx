@@ -368,7 +368,7 @@ export const HistorySettings: React.FC = () => {
             />
           </div>
         </div>
-        <div className="bg-background border border-line rounded-lg overflow-visible">
+        <div className="bg-card rounded-3xl overflow-visible py-1">
           {content}
         </div>
       </div>

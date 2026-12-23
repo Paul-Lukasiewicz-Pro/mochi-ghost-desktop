@@ -320,6 +320,12 @@ async updatePostProcessPrompt(id: string, name: string, prompt: string) : Promis
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * The system prompt this version ships with, for "reset to default".
+ */
+async getDefaultSystemPrompt() : Promise<string> {
+    return await TAURI_INVOKE("get_default_system_prompt");
+},
 async deletePostProcessPrompt(id: string) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("delete_post_process_prompt", { id }) };

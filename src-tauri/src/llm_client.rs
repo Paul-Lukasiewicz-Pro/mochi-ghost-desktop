@@ -1,4 +1,4 @@
-use crate::settings::{PostProcessApiFormat, PostProcessProvider};
+use crate::settings::{PostProcessApiFormat, PostProcessProvider, MISTRAL_PROVIDER_ID};
 use log::{debug, error, info};
 use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION, CONTENT_TYPE, REFERER, USER_AGENT};
 use serde::{Deserialize, Serialize};
@@ -116,6 +116,8 @@ struct ChatCompletionRequest {
     messages: Vec<ChatMessage>,
     stream: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    temperature: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     response_format: Option<ResponseFormat>,
     #[serde(flatten)]
     reasoning: ReasoningParams,
@@ -187,13 +189,10 @@ fn build_headers(provider: &PostProcessProvider, api_key: &str) -> Result<Header
     headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
     headers.insert(
         REFERER,
-        HeaderValue::from_static("https://github.com/cjpais/Handy"),
+        HeaderValue::from_static("https://github.com/Paul-Lukasiewicz-Pro/mochi-ghost-desktop"),
     );
-    headers.insert(
-        USER_AGENT,
-        HeaderValue::from_static("Handy/1.0 (+https://github.com/cjpais/Handy)"),
-    );
-    headers.insert("X-Title", HeaderValue::from_static("Handy"));
+    headers.insert(USER_AGENT, HeaderValue::from_static("MochiGhost/1.0"));
+    headers.insert("X-Title", HeaderValue::from_static("Mochi Ghost"));
 
     // Provider-specific auth headers
     if !api_key.is_empty() {
@@ -493,6 +492,8 @@ pub async fn send_chat_completion_with_schema(
         model: model.to_string(),
         messages,
         stream: false,
+        // Formatting a dictation should give the same text every time.
+        temperature: (provider.id == MISTRAL_PROVIDER_ID).then_some(0.0),
         response_format,
         reasoning,
     };
@@ -768,6 +769,7 @@ mod tests {
                 content: "hi".to_string(),
             }],
             stream: false,
+            temperature: None,
             response_format: None,
             reasoning,
         };
