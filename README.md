@@ -6,7 +6,7 @@
 
 **Dicte dans n'importe quelle application. Ta voix est transcrite sur ton ordinateur, puis Mistral met le texte en forme.**
 
-[Télécharger pour Windows](https://github.com/Paul-Lukasiewicz-Pro/mochi-ghost-desktop/releases/latest) · [Configurer Mistral](#configurer-mistral) · [Confidentialité](#confidentialité)
+[Télécharger pour Windows ou Mac](https://github.com/Paul-Lukasiewicz-Pro/mochi-ghost-desktop/releases/latest) · [Configurer Mistral](#configurer-mistral) · [Confidentialité](#confidentialité)
 
 </div>
 
@@ -51,7 +51,17 @@ Il faut un PC 64 bits Intel ou AMD.
 
 Le raccourci par défaut est `Ctrl + Espace`. Il se change dans **Général**.
 
-Sur macOS et Linux, il faut [compiler l'application](#compiler).
+## Installer sur Mac
+
+1. Ouvre la [dernière version](https://github.com/Paul-Lukasiewicz-Pro/mochi-ghost-desktop/releases/latest) et télécharge le `.dmg` adapté à ton Mac : `aarch64` pour une puce Apple (M1 et suivantes), `x64` pour un processeur Intel. Pour savoir lequel choisir : menu Pomme > **À propos de ce Mac**.
+2. Ouvre le `.dmg` et glisse Mochi Ghost dans **Applications**.
+3. Ouvre l'application. Elle n'est pas validée par Apple, donc macOS la bloque la première fois. Vérifie que le fichier vient de ce dépôt, puis va dans **Réglages Système > Confidentialité et sécurité** et clique sur **Ouvrir quand même**.
+4. Autorise le micro et l'accessibilité, nécessaire pour coller le texte à ta place, puis suis l'accueil.
+5. [Ajoute ta clé Mistral](#configurer-mistral).
+
+Le raccourci par défaut est `Option + Espace`. Après une mise à jour, macOS peut redemander ces autorisations.
+
+Sur Linux, il faut [compiler l'application](#compiler).
 
 ## Configurer Mistral
 
@@ -130,7 +140,7 @@ cd src-tauri && cargo test
 | Couleurs            | `src/styles/theme.css`                           |
 | Icônes              | `scripts/generate-icons.swift`                   |
 
-L'installateur Windows est produit par le workflow GitHub Actions **Release**, qui prépare une version en brouillon.
+Les installateurs Windows et Mac sont produits par le workflow GitHub Actions **Release**, qui prépare une version en brouillon.
 
 ## Crédits et licence
 
